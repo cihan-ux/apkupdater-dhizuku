@@ -1,0 +1,32 @@
+name: APKUpdater External Preview Build
+on:
+  push:
+    branches: [external-preview-ci]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install verified Gradle distribution
+        run: |
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.4.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "60ea723356d81263e8002fec0fcf9e2b0eee0c0850c7a3d7ab0a63f2ccc601f3  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build debug and run unit tests
+        run: "$RUNNER_TEMP/gradle-9.4.0/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APKUpdater-External-Preview-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
