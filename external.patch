@@ -1,0 +1,425 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d377fcb..39c360c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -15,11 +15,11 @@ android {
+ 
+     val buildNumber = System.getenv("BUILD_NUMBER").orEmpty()
+     defaultConfig {
+-        applicationId = "com.apkupdater" + System.getenv("BUILD_TAG").orEmpty()
++        applicationId = "com.apkupdater.external3155" + System.getenv("BUILD_TAG").orEmpty()
+         minSdk = 23
+         targetSdk = 35
+         versionCode = 207
+-        versionName = if (buildNumber.isEmpty()) "3.15.5" else "0.0.$buildNumber"
++        versionName = if (buildNumber.isEmpty()) "3.15.5-external.1" else "0.0.$buildNumber"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         vectorDrawables.useSupportLibrary = true
+     }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index a3a0384..c61dd69 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -23,7 +23,7 @@
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/external_app_name"
+         android:networkSecurityConfig="@xml/network_security_config"
+         android:supportsRtl="true"
+         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+diff --git a/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt b/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
+index 37452d5..b53b301 100644
+--- a/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
++++ b/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
+@@ -98,6 +98,7 @@ class Prefs(
+ 	val androidTvUi = boolean("androidTvUi", defValue = true, backed = true)
+ 	val rootInstall = boolean("rootInstall", defValue = false, backed = true)
+ 	val shizukuInstall = boolean("shizukuInstall", defValue = false, backed = true)
++	val externalInstall = boolean("externalInstall", defValue = false, backed = true)
+ 	val fakePlayStore = boolean("fakePlayStore", defValue = false, backed = true)
+ 	val theme = int("theme", defValue = 0, backed = true)
+ 	val useDynamicColor = boolean("useDynamicColor", defValue = true, backed = true)
+diff --git a/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt b/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
+index df68ad3..58f97a6 100644
+--- a/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
++++ b/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
+@@ -258,6 +258,7 @@ fun Settings(viewModel: SettingsViewModel) = LazyColumn(contentPadding = Padding
+ 					// install paths fail in completely different ways. So it is on the front page.
+ 					stringResource(
+ 						when {
++							viewModel.getExternalInstall() -> R.string.external_install
+ 							viewModel.getRootInstall() -> R.string.root_install
+ 							viewModel.getShizukuInstall() -> R.string.shizuku_install
+ 							else -> R.string.install_standard
+@@ -559,14 +560,25 @@ fun InstallSettings(viewModel: SettingsViewModel) = LazyColumn(contentPadding =
+ 	item {
+ 		val firstRowFocus = remember { FocusRequester() }
+ 		RequestInitialTvFocus(firstRowFocus)
++		var externalEnabled by remember { mutableStateOf(viewModel.getExternalInstall()) }
+ 		SettingsGroup {
++			row("external") {
++				SwitchSetting(
++					checked = externalEnabled,
++					onCheckedChange = { viewModel.setExternalInstall(it); externalEnabled = viewModel.getExternalInstall() },
++					text = stringResource(R.string.external_install),
++					icon = R.drawable.ic_install,
++					modifier = Modifier.focusRequester(firstRowFocus),
++					subtitle = stringResource(R.string.external_install_description)
++				)
++			}
++			if (!externalEnabled) {
+ 			row("root") {
+ 				SwitchSetting(
+ 					{ viewModel.getRootInstall() },
+ 					{ viewModel.setRootInstall(it) },
+ 					stringResource(R.string.root_install),
+-					R.drawable.ic_root,
+-					modifier = Modifier.focusRequester(firstRowFocus)
++					R.drawable.ic_root
+ 				)
+ 			}
+ 			row("shizuku") {
+@@ -585,6 +597,7 @@ fun InstallSettings(viewModel: SettingsViewModel) = LazyColumn(contentPadding =
+ 					R.drawable.ic_play
+ 				)
+ 			}
++			}
+ 			row("cleanup") {
+ 				SwitchSetting(
+ 					{ viewModel.getCleanUpAfterInstall() },
+diff --git a/app/src/main/kotlin/com/apkupdater/util/ExternalApkHandoff.kt b/app/src/main/kotlin/com/apkupdater/util/ExternalApkHandoff.kt
+new file mode 100644
+index 0000000..91d3952
+--- /dev/null
++++ b/app/src/main/kotlin/com/apkupdater/util/ExternalApkHandoff.kt
+@@ -0,0 +1,91 @@
++package com.apkupdater.util
++
++import android.content.ClipData
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageInfo
++import android.content.pm.PackageManager
++import android.net.Uri
++import android.os.Build
++import androidx.core.content.FileProvider
++import com.apkupdater.R
++import java.io.File
++import java.util.concurrent.atomic.AtomicBoolean
++
++/** A normal Android chooser; never requests elevated or device-owner permissions. */
++internal object ExternalApkHandoff {
++    const val MAX_BYTES: Long = 256L * 1024 * 1024
++    private const val MAX_AGE_MS: Long = 24L * 60 * 60 * 1000
++    val busy = AtomicBoolean(false)
++
++    fun isHttps(url: String): Boolean = runCatching {
++        val uri = Uri.parse(url)
++        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
++            uri.userInfo == null
++    }.getOrDefault(false)
++
++    @Suppress("DEPRECATION")
++    private fun signers(info: PackageInfo): Set<String> =
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
++            info.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
++        else info.signatures.orEmpty().map { it.toCharsString() }.toSet()
++
++    @Suppress("DEPRECATION")
++    private fun version(info: PackageInfo): Long =
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
++        else info.versionCode.toLong()
++
++    @Suppress("DEPRECATION")
++    fun verify(context: Context, file: File, expectedPackage: String): Boolean = runCatching {
++        if (file.length() !in 1L..MAX_BYTES) return false
++        val pm = context.packageManager
++        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
++            PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
++        val installed = pm.getPackageInfo(expectedPackage, flags)
++        val candidate = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
++        ExternalUpdatePolicy.accepts(expectedPackage, candidate.packageName, version(installed),
++            version(candidate), signers(installed), signers(candidate))
++    }.getOrDefault(false)
++
++    fun prepare(context: Context, downloaded: File): File {
++        val dir = File(context.cacheDir, "external-installer")
++        check(dir.isDirectory || dir.mkdirs())
++        val now = System.currentTimeMillis()
++        dir.listFiles()?.filter { it.isFile && now - it.lastModified() > MAX_AGE_MS }
++            ?.forEach { it.delete() }
++        check(downloaded.length() in 1L..MAX_BYTES)
++        val target = File.createTempFile("update-", ".apk", dir)
++        try {
++            downloaded.inputStream().use { input ->
++                target.outputStream().use { output -> input.copyTo(output) }
++            }
++            check(target.length() == downloaded.length())
++            return target
++        } catch (e: Exception) {
++            target.delete()
++            throw e
++        }
++    }
++
++    fun open(context: Context, file: File): Boolean = runCatching {
++        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
++        val view = Intent(Intent.ACTION_VIEW).apply {
++            setDataAndType(uri, "application/vnd.android.package-archive")
++            clipData = ClipData.newRawUri("APK update", uri)
++            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
++        }
++        val chooser = Intent.createChooser(view, context.getString(R.string.external_choose)).apply {
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
++        }
++        context.startActivity(chooser)
++        true
++    }.getOrDefault(false)
++}
++
++/** Deliberately rejects missing signers, rotation, wrong packages, and downgrades. */
++internal object ExternalUpdatePolicy {
++    fun accepts(expected: String, candidate: String, installedVersion: Long, candidateVersion: Long,
++                installedSigners: Set<String>, candidateSigners: Set<String>): Boolean =
++        expected.isNotBlank() && candidate == expected && candidateVersion > installedVersion &&
++            installedSigners.isNotEmpty() && installedSigners == candidateSigners
++}
+diff --git a/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt b/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
+index bab20c2..cec37e3 100644
+--- a/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
++++ b/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
+@@ -29,6 +29,7 @@ import com.apkupdater.util.AppVisibility
+ import com.apkupdater.util.BackgroundInstaller
+ import com.apkupdater.util.DownloadFolder
+ import com.apkupdater.util.Downloader
++import com.apkupdater.util.ExternalApkHandoff
+ import com.apkupdater.util.randomUUID
+ import com.apkupdater.util.InstallLog
+ import com.apkupdater.util.SessionInstaller
+@@ -46,6 +47,7 @@ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.onEach
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import java.io.File
+ import java.io.IOException
+ import java.util.concurrent.ConcurrentHashMap
+@@ -92,6 +94,10 @@ abstract class InstallViewModel(
+         uriHandler: UriHandler,
+         notificationPermission: ManagedActivityResultLauncher<String, Boolean>? = null
+     ) {
++        if (usingExternalInstaller()) {
++            requestExternalUpdate(update)
++            return
++        }
+         notificationPermission?.let { notification.checkNotificationPermission(it) }
+         // Clear whatever the LAST attempt on this app left in the shade. It has to happen
+         // here, when a new attempt starts — doing it in finishInstall() cancelled the success
+@@ -136,6 +142,72 @@ abstract class InstallViewModel(
+         }
+     }
+ 
++
++    fun usingExternalInstaller(): Boolean = prefs.externalInstall.get()
++
++    /** Only called from an individual user's Update tap, never from the batch flow. */
++    private fun requestExternalUpdate(update: AppUpdate) {
++        val direct = update.link as? Link.Url
++        if (update.watched || update.source == ApkMirrorSource || direct == null ||
++            !ExternalApkHandoff.isHttps(direct.link)) {
++            snackBar.snackBar(viewModelScope, TextSnack(
++                stringer.get(R.string.external_unsupported), type = SnackType.ERROR))
++            return
++        }
++        if (!ExternalApkHandoff.busy.compareAndSet(false, true)) {
++            snackBar.snackBar(viewModelScope, TextSnack(
++                stringer.get(R.string.external_busy), type = SnackType.ERROR))
++            return
++        }
++        startDownloadProgress(update.id)
++        background.begin(update.id, update.name)
++        viewModelScope.launch(Dispatchers.IO) {
++            var downloaded: File? = null
++            var handedOff: File? = null
++            var opened = false
++            try {
++                val candidate = downloader.downloadFile(direct.link, update.id) { bytes, total ->
++                    if (bytes > ExternalApkHandoff.MAX_BYTES || total > ExternalApkHandoff.MAX_BYTES)
++                        throw IOException("External APK exceeds size limit")
++                    installLog.emitProgress(AppInstallProgress(update.id, bytes, total))
++                }
++                downloaded = candidate
++                if (downloader.isCancelled(update.id)) return@launch
++                if (candidate.length() > ExternalApkHandoff.MAX_BYTES) {
++                    snackBar.snackBar(viewModelScope, TextSnack(
++                        stringer.get(R.string.external_too_large), type = SnackType.ERROR))
++                    return@launch
++                }
++                if (!ExternalApkHandoff.verify(context, candidate, update.packageName)) {
++                    snackBar.snackBar(viewModelScope, TextSnack(
++                        stringer.get(R.string.external_verification_failed), type = SnackType.ERROR))
++                    return@launch
++                }
++                val shareFile = ExternalApkHandoff.prepare(context, candidate)
++                handedOff = shareFile
++                opened = withContext(Dispatchers.Main) {
++                    if (usingExternalInstaller() && AppVisibility.foreground &&
++                        !downloader.isCancelled(update.id)) {
++                        ExternalApkHandoff.open(context, shareFile)
++                    } else false
++                }
++                if (!opened) snackBar.snackBar(viewModelScope, TextSnack(
++                    stringer.get(R.string.external_unavailable), type = SnackType.ERROR))
++            } catch (cancel: kotlinx.coroutines.CancellationException) {
++                throw cancel
++            } catch (e: Exception) {
++                if (!downloader.isCancelled(update.id))
++                    snackInstallFailure(update.name, e, update.id, update.packageName)
++            } finally {
++                downloaded?.delete()
++                if (!opened) handedOff?.delete()
++                finishDownloadProgress(update.id)
++                background.end(update.id)
++                ExternalApkHandoff.busy.set(false)
++            }
++        }
++    }
++
+     /**
+      * Shizuku is asked whether it can install BEFORE anything is downloaded (build 183). When it
+      * cannot — not running, typically after a reboot, or its permission withdrawn — the update
+diff --git a/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt b/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
+index 3650538..237ed5d 100644
+--- a/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
+@@ -85,7 +85,7 @@ class SettingsViewModel(
+ 	}
+ 
+ 	private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+-		if (grantResult == PackageManager.PERMISSION_GRANTED) {
++		if (grantResult == PackageManager.PERMISSION_GRANTED && !prefs.externalInstall.get()) {
+ 			prefs.shizukuInstall.put(true)
+ 			prefs.rootInstall.put(false)
+ 		}
+@@ -157,6 +157,15 @@ class SettingsViewModel(
+ 	fun setAndroidTvUi(b: Boolean) = prefs.androidTvUi.put(b)
+ 	fun getEnableAlarm() = prefs.enableAlarm.get()
+ 	fun getRootInstall() = prefs.rootInstall.get()
++	fun getExternalInstall() = prefs.externalInstall.get()
++	fun setExternalInstall(enabled: Boolean) {
++		prefs.externalInstall.put(enabled)
++		if (enabled) {
++			prefs.rootInstall.put(false)
++			prefs.shizukuInstall.put(false)
++			prefs.fakePlayStore.put(false)
++		}
++	}
+ 	fun getCleanUpAfterInstall() = prefs.cleanUpAfterInstall.get()
+ 	fun setCleanUpAfterInstall(b: Boolean) = prefs.cleanUpAfterInstall.put(b)
+ 	fun getNotifyOnInstall() = prefs.notifyOnInstall.get()
+@@ -440,6 +449,7 @@ class SettingsViewModel(
+ 		val records = prefs.installRecordsReport().ifEmpty { "(none)" }
+ 		// The device and how the app installs (build 186): every report had to ask for these.
+ 		val method = when {
++			prefs.externalInstall.get() -> "external installer"
+ 			prefs.rootInstall.get() -> "root"
+ 			prefs.shizukuInstall.get() -> "Shizuku (" + (if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "running" else "not running") + ")"
+ 			else -> "standard installer"
+diff --git a/app/src/main/kotlin/com/apkupdater/viewmodel/UpdatesViewModel.kt b/app/src/main/kotlin/com/apkupdater/viewmodel/UpdatesViewModel.kt
+index 55e8e20..c131a27 100644
+--- a/app/src/main/kotlin/com/apkupdater/viewmodel/UpdatesViewModel.kt
++++ b/app/src/main/kotlin/com/apkupdater/viewmodel/UpdatesViewModel.kt
+@@ -682,6 +682,7 @@ class UpdatesViewModel(
+ 		uriHandler: androidx.compose.ui.platform.UriHandler,
+ 		notificationPermission: androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>? = null
+ 	) {
++		if (usingExternalInstaller()) return
+ 		// ApkMirror normally has no direct download — install() opens its page in the browser —
+ 		// so "Update all" used to open one browser tab per ApkMirror update on top of the real
+ 		// installs. Those stay a manual tap, unless the user switched on in-app downloads.
+@@ -709,10 +710,10 @@ class UpdatesViewModel(
+ 
+ 	/** Shared with the screen, which shows "Update all" only when there is something for it. */
+ 	fun isBatchInstallable(update: AppUpdate) =
+-		update.source != com.apkupdater.data.ui.ApkMirrorSource ||
++		!usingExternalInstaller() && (update.source != com.apkupdater.data.ui.ApkMirrorSource ||
+ 			// Not an app APKMirror just refused: Update on it opens the browser, and "Update all"
+ 			// opening a browser tab in the middle of a batch is what this filter exists to prevent.
+-			(isApkMirrorDirect(update) && !isApkMirrorPaused(update))
++			(isApkMirrorDirect(update) && !isApkMirrorPaused(update)))
+ 
+ 	override fun startDownloadProgress(id: Int) {
+ 		state.update { it.withUpdates(it.mutableUpdates().setIsInstalling(id, true)) }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index c88be01..027ee01 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,4 +1,14 @@
+ <resources>
++    <string name="external_app_name" translatable="false">APKUpdater External</string>
++    <string name="external_install">External installer</string>
++    <string name="external_install_description">Choose an installed APK handler for one verified update. Native Dhizuku integration is not included.</string>
++    <string name="external_unsupported">External installer requires a direct HTTPS single APK for an installed app. Turn it off to use the normal installer.</string>
++    <string name="external_verification_failed">APK verification failed: package, version, or signing certificate does not match.</string>
++    <string name="external_unavailable">Could not open the external installer. Check that the app is in the foreground and an APK handler is installed.</string>
++    <string name="external_choose">Choose APK installer</string>
++    <string name="external_busy">Another external update is being prepared.</string>
++    <string name="external_too_large">APK exceeds the 256 MB preview limit.</string>
++
+ 
+     <string name="app_name" translatable="false">APKUpdater</string>
+     <string name="tab_apps">Apps</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 7bce85c..df8e54d 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,4 +1,12 @@
+ <resources>
++  <string name="external_install">Harici yükleyici</string>
++  <string name="external_install_description">Doğrulanmış tek bir güncelleme için APK yükleyicisi seç. Doğrudan Dhizuku API desteği yoktur.</string>
++  <string name="external_unsupported">Harici yükleyici, kurulu uygulamaya ait doğrudan HTTPS APK bağlantısı gerektirir. Normal yükleyici için bu seçeneği kapat.</string>
++  <string name="external_verification_failed">APK doğrulanamadı: paket, sürüm veya imza uyuşmuyor.</string>
++  <string name="external_unavailable">Harici yükleyici açılamadı. Uygulamanın ön planda ve bir APK yükleyicisinin kurulu olduğundan emin ol.</string>
++  <string name="external_choose">APK yükleyicisini seç</string>
++  <string name="external_busy">Başka bir harici güncelleme hazırlanıyor.</string>
++  <string name="external_too_large">APK 256 MB sınırını aşıyor.</string>
+   <string name="app_name" translatable="false">APKUpdater</string>
+   <string name="tab_apps">Uygulamalar</string>
+   <string name="tab_search">Ara</string>
+diff --git a/app/src/main/res/xml/shared_files.xml b/app/src/main/res/xml/shared_files.xml
+index 214a8b3..ee7212d 100644
+--- a/app/src/main/res/xml/shared_files.xml
++++ b/app/src/main/res/xml/shared_files.xml
+@@ -2,4 +2,5 @@
+ <!-- What the FileProvider in the manifest may hand out: the logs written for Send logs. -->
+ <paths>
+     <cache-path name="shared" path="shared/" />
++    <cache-path name="external_apks" path="external-installer/" />
+ </paths>
+diff --git a/app/src/test/kotlin/com/apkupdater/util/ExternalUpdatePolicyTest.kt b/app/src/test/kotlin/com/apkupdater/util/ExternalUpdatePolicyTest.kt
+new file mode 100644
+index 0000000..dfb6ebe
+--- /dev/null
++++ b/app/src/test/kotlin/com/apkupdater/util/ExternalUpdatePolicyTest.kt
+@@ -0,0 +1,19 @@
++package com.apkupdater.util
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class ExternalUpdatePolicyTest {
++    private val a = setOf("signer-a")
++    @Test fun acceptsSamePackageNewVersionSameSigner() {
++        assertTrue(ExternalUpdatePolicy.accepts("com.example", "com.example", 10, 11, a, a))
++    }
++    @Test fun rejectsDifferentPackageOrSignerOrDowngrade() {
++        assertFalse(ExternalUpdatePolicy.accepts("com.example", "com.other", 10, 11, a, a))
++        assertFalse(ExternalUpdatePolicy.accepts("com.example", "com.example", 10, 11, a, setOf("signer-b")))
++        assertFalse(ExternalUpdatePolicy.accepts("com.example", "com.example", 10, 10, a, a))
++        assertFalse(ExternalUpdatePolicy.accepts("com.example", "com.example", 10, 9, a, a))
++        assertFalse(ExternalUpdatePolicy.accepts("com.example", "com.example", 10, 11, emptySet(), emptySet()))
++    }
++}

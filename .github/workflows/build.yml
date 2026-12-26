@@ -1,0 +1,55 @@
+name: APKUpdater 3.15.5 External Preview
+on:
+  push:
+    branches: [external-3.15.5-ci]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out exact upstream release
+        uses: actions/checkout@v4
+        with:
+          repository: DmitryN71/apkupdater
+          ref: f014838273ba9657c903bf2ccb41493ec6dfc478
+          path: upstream
+          persist-credentials: false
+      - name: Apply and check preview patch
+        run: |
+          test "$(git -C upstream rev-parse HEAD)" = "f014838273ba9657c903bf2ccb41493ec6dfc478"
+          git -C upstream apply --check "$GITHUB_WORKSPACE/external.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/external.patch"
+          git -C upstream diff --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install verified Gradle
+        run: |
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-8.7-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Verify Android SDK 35
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Build debug APK and unit tests
+        working-directory: upstream
+        run: |
+          "$RUNNER_TEMP/gradle-8.7/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify APK signing and package name
+        run: |
+          for apk in upstream/app/build/outputs/apk/debug/*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.apkupdater.external3155'"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APKUpdater-3.15.5-External-debug
+          path: upstream/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
