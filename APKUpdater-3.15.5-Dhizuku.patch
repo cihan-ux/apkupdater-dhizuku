@@ -1,0 +1,707 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+deleted file mode 100644
+index b7b2fdf..0000000
+--- a/.github/workflows/build.yml
++++ /dev/null
+@@ -1,44 +0,0 @@
+-name: Android Build
+-
+-on: [push, pull_request]
+-
+-jobs:
+-  build:
+-    runs-on: ubuntu-latest
+-    steps:
+-    - uses: actions/checkout@v4
+-
+-    - name: Setup Java 17
+-      uses: actions/setup-java@v4
+-      with:
+-        distribution: 'zulu'
+-        java-version: '17'
+-
+-    - name: Decode Keystore
+-      env:
+-        KEYSTORE: ${{ secrets.KEYSTORE }}
+-      run: echo $KEYSTORE | base64 --decode > ./app/ci.ks
+-
+-    - name: Decode Properties
+-      env:
+-        PROPERTIES: ${{ secrets.PROPERTIES }}
+-      run: echo $PROPERTIES | base64 --decode > local.properties
+-
+-    - name: Build with Gradle
+-      env:
+-        BUILD_TAG: ".ci"
+-        BUILD_NUMBER: ${{ github.run_number }}
+-      run: ./gradlew build
+-
+-    - name: Get current branch name
+-      run: echo "BRANCH=$(git rev-parse --abbrev-ref HEAD)" >> $GITHUB_ENV
+-
+-    - name: Create Release
+-      uses: softprops/action-gh-release@v2
+-      if: github.ref == 'refs/heads/3.x'
+-      with:
+-        tag_name: 0.0.${{ github.run_number }}-ci
+-        name: CI-Release-${{ env.BRANCH }}-${{ github.run_number }}
+-        files: ./app/build/outputs/apk/release/com.apkupdater.ci-release.apk
+-        body: ${{ github.event.head_commit.message }}
+-        prerelease: true
+\ No newline at end of file
+diff --git a/PORT-DHIZUKU.md b/PORT-DHIZUKU.md
+new file mode 100644
+index 0000000..787ae82
+--- /dev/null
++++ b/PORT-DHIZUKU.md
+@@ -0,0 +1,33 @@
++# APKUpdater (Dhizuku)
++
++Unofficial port of DmitryN71 APKUpdater 3.15.5, upstream tag v3.15.5-207,
++commit f014838273ba9657c903bf2ccb41493ec6dfc478.
++
++Upstream: https://github.com/DmitryN71/apkupdater/tree/v3.15.5-207
++Dhizuku API: https://github.com/iamr0s/Dhizuku-API (2.5.4)
++Compatibility helper: https://github.com/LSPosed/AndroidHiddenApiBypass (6.1),
++used for the explicitly delegated package-installation session interfaces only.
++
++The port requires Android 8 or later and has its own app ID (com.apkupdater.dhizuku), so the upstream app can
++remain installed. It does not self-update from upstream APKs signed with a
++different key. Dhizuku must already be active as Device Owner; the port never
++changes the device owner or grants itself access. Dhizuku mode does not spoof
++the Play Store as installer. The Android installer continues to enforce package
++and signature checks.
++
++## Build
++
++Use JDK 21, Android SDK platform 35, Build Tools 34.0.0, and the Gradle wrapper
++(8.7). Set ANDROID_HOME and run:
++
++    ./gradlew :app:assembleRelease
++
++Use your own release key to sign a redistribution. No port signing key or
++credentials are included. Minification is disabled for this test release.
++
++## Try the port
++
++Settings → Installation → Install with Dhizuku. Approve the permission
++prompt from Dhizuku. First try one small, directly downloadable app, then
++try an update or split APK. Sites that only offer browser downloads still
++behave as in upstream.
+diff --git a/README.md b/README.md
+index c5ed9ff..2730406 100644
+--- a/README.md
++++ b/README.md
+@@ -1,67 +1,10 @@
+-# APKUpdater [![](https://github.com/rumboalla/apkupdater/workflows/Android%20Build/badge.svg)](https://github.com/rumboalla/apkupdater/actions?query=workflow%3A%22Android+Build%22)
+-**APKUpdater** is an open source tool that simplifies the process of **finding updates** for your installed apps.  
+-It provides similar functionality to an app store, but instead of depending on a single source, it aggregates the results from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab** and **GitHub**.
++# APKUpdater Dhizuku port
+ 
+-The 3.x branch is a full rewrite using modern technologies like **Jetpack Compose**, **Flow** and **WorkManager**.
++Resmî olmayan APKUpdater 3.15.5 portu. Dhizuku, etkin olduğunda ve kullanıcı izin verdiğinde ayrı bir kurulum yöntemi olarak çalışır. Bu port cihaz sahipliğini değiştirmez, kendi başına izin vermez ve orijinal uygulamanın yanına kurulabilir.
+ 
+-# Features
+-* **Update Sources**: Find updates from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab**, **GitHub** and **Google Play**.
+-* **Search Sources**: Find new apps to install from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab**, **GitHub** and **Google Play**.
+-* Schedule **background update checks** and receive a **notification** when updates are found.
+-* Supports **Android 5** (**21**) to **Android 14** (**34**).
+-* Supports **Android TV**.
+-* **Material Design 3** with **Dark**, **Light** and **System** theme support.
+-* Supports **Material You** on Android 12+.
+-* **Direct install** of updates for sources that support it.
+-* Supports **installs without user interaction** on Android 12+.
+-* **Root install** of updates.
+-* No ads. No tracking.
+-* **Languages**: Albanian, Arabic, Burmese, Dutch, English, German, Hebrew, Hungarian, Indonesian, Italian, Korean, Malay, Portuguese, Romanian, Russian, Simplified Chinese, Spanish, Traditional Chinese, Turkish.
++- Yeni 3.15.5 portu: derleme ve imza doğrulaması sonrası APK yayımlanacaktır.
++- Kurulum seçeneği: **Ayarlar → Kurulum (Install) → Dhizuku ile kur**
++- [Kaynak proje](https://github.com/DmitryN71/apkupdater/tree/v3.15.5-207), upstream commit `f014838273ba9657c903bf2ccb41493ec6dfc478`
++- [Derleme ve test notları](PORT-DHIZUKU.md) · [Upstream README](UPSTREAM-README.md) · [Lisans](LICENSE)
+ 
+-# Download
+-* [Stable Release (3.0.3)](https://github.com/rumboalla/apkupdater/releases/latest/download/com.apkupdater-release.apk)
+-* [CI Pre-release Builds](https://github.com/rumboalla/apkupdater/releases?q=CI&expanded=true)
+-* [Older releases](https://github.com/rumboalla/apkupdater/releases)
+-
+-# Translations
+-If you want to help with translations, open a [Pull Request](https://github.com/rumboalla/apkupdater/pulls) or an [Issue](https://github.com/rumboalla/apkupdater/issues) with the translated [strings.xml](https://github.com/rumboalla/apkupdater/blob/3.x/app/src/main/res/values/strings.xml).
+-
+-* Albanian by [Jvr2022](https://github.com/Jvr2022)
+-* Arabic by [Muhammadbahaa2001](https://github.com/Muhammadbahaa2001)
+-* Burmese by [kyawlinnthant](https://github.com/kyawlinnthant)
+-* Dutch by [AnonymousWP](https://github.com/AnonymousWP)
+-* German by [peat80](https://github.com/peat80)
+-* Hebrew by [electriquo](https://github.com/electriquo)
+-* Hungarian by [gidano](https://github.com/gidano)
+-* Indonesian by [HazakuraID](https://github.com/HazakuraID)
+-* Italian by [NicKoehler](https://github.com/NicKoehler)
+-* Korean by [Apious](https://github.com/Apious)
+-* Malay by [HazakuraID](https://github.com/HazakuraID)
+-* Portuguese by [zekabra](https://github.com/zekabra)
+-* Romanian by [StormProductionsMusic](https://github.com/StormProductionsMusic)
+-* Russian by [Xenorant](https://github.com/Xenorant)
+-* Simplified Chinese by [Nriver](https://github.com/Nriver)
+-* Traditional Chinese by [abc0922001](https://github.com/abc0922001)
+-* Turkish by [kyoyacchi](https://github.com/kyoyacchi)
+-* Japanese by [anonym499](https://github.com/anonym499)
+-
+-# Feedback
+-- To give feedback and request new features go to [Discussions](https://github.com/rumboalla/apkupdater/discussions).
+-- To report bugs, crashes, typos and translations go to [Issues](https://github.com/rumboalla/apkupdater/issues).
+-
+-# Screenshots
+-
+-| ![1](https://github.com/rumboalla/apkupdater/assets/21153554/b5b4943b-e12a-43e2-a056-26d6f06f9bc4) | ![2](https://github.com/rumboalla/apkupdater/assets/21153554/c4679c1b-09d4-429d-9160-77d4d33b0a0f) | ![3](https://github.com/rumboalla/apkupdater/assets/21153554/7b89c5a6-672c-44e4-836e-e01f51f33591) | ![4](https://github.com/rumboalla/apkupdater/assets/21153554/7ec15783-e719-4feb-9e07-a14c0f1defcc) |
+-|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+-
+-| ![5](https://github.com/rumboalla/apkupdater/assets/21153554/bbf1132a-b0b6-4890-aed7-8fe95c0da11b) | ![6](https://github.com/rumboalla/apkupdater/assets/21153554/32236bfb-b53e-4999-8363-e957fa8f77a9) |
+-|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+-
+-# Other Projects
+-* [CoolRs](https://github.com/rumboalla/coolrs): A collection of Android RenderScript effects. 
+-* [KryptoPrefs](https://github.com/rumboalla/KryptoPrefs): Kotlin library for handling encrypted SharedPreferences.
+-* [KryptoStore](https://github.com/rumboalla/kryptostore): A thin wrapper around Jetpack Datastore Preferences that provides useful features.
+-
+-# License
+-Copyright &copy; 2016-2024 rumboalla.  
+-Licensed under the [GNU General Public License v3](https://www.gnu.org/licenses/gpl-3.0.en.html).
++Unofficial community build, not affiliated with the upstream project. The app uses a separate Android application ID and signing certificate. See the release notes for verification and test limits. No private signing keys or release automation are distributed.
+diff --git a/UPSTREAM-README.md b/UPSTREAM-README.md
+new file mode 100644
+index 0000000..f063cf7
+--- /dev/null
++++ b/UPSTREAM-README.md
+@@ -0,0 +1,67 @@
++# APKUpdater [![](https://github.com/rumboalla/apkupdater/workflows/Android%20Build/badge.svg)](https://github.com/rumboalla/apkupdater/actions?query=workflow%3A%22Android+Build%22)
++**APKUpdater** is an open source tool that simplifies the process of **finding updates** for your installed apps.
++It provides similar functionality to an app store, but instead of depending on a single source, it aggregates the results from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab** and **GitHub**.
++
++The 3.x branch is a full rewrite using modern technologies like **Jetpack Compose**, **Flow** and **WorkManager**.
++
++# Features
++* **Update Sources**: Find updates from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab**, **GitHub** and **Google Play**.
++* **Search Sources**: Find new apps to install from **APKMirror**, **Aptoide**, **F-Droid**, **IzzyOnDroid**, **APKPure**, **GitLab**, **GitHub** and **Google Play**.
++* Schedule **background update checks** and receive a **notification** when updates are found.
++* Supports **Android 5** (**21**) to **Android 14** (**34**).
++* Supports **Android TV**.
++* **Material Design 3** with **Dark**, **Light** and **System** theme support.
++* Supports **Material You** on Android 12+.
++* **Direct install** of updates for sources that support it.
++* Supports **installs without user interaction** on Android 12+.
++* **Root install** of updates.
++* No ads. No tracking.
++* **Languages**: Albanian, Arabic, Burmese, Dutch, English, German, Hebrew, Hungarian, Indonesian, Italian, Korean, Malay, Portuguese, Romanian, Russian, Simplified Chinese, Spanish, Traditional Chinese, Turkish.
++
++# Download
++* [Stable Release (3.0.3)](https://github.com/rumboalla/apkupdater/releases/latest/download/com.apkupdater-release.apk)
++* [CI Pre-release Builds](https://github.com/rumboalla/apkupdater/releases?q=CI&expanded=true)
++* [Older releases](https://github.com/rumboalla/apkupdater/releases)
++
++# Translations
++If you want to help with translations, open a [Pull Request](https://github.com/rumboalla/apkupdater/pulls) or an [Issue](https://github.com/rumboalla/apkupdater/issues) with the translated [strings.xml](https://github.com/rumboalla/apkupdater/blob/3.x/app/src/main/res/values/strings.xml).
++
++* Albanian by [Jvr2022](https://github.com/Jvr2022)
++* Arabic by [Muhammadbahaa2001](https://github.com/Muhammadbahaa2001)
++* Burmese by [kyawlinnthant](https://github.com/kyawlinnthant)
++* Dutch by [AnonymousWP](https://github.com/AnonymousWP)
++* German by [peat80](https://github.com/peat80)
++* Hebrew by [electriquo](https://github.com/electriquo)
++* Hungarian by [gidano](https://github.com/gidano)
++* Indonesian by [HazakuraID](https://github.com/HazakuraID)
++* Italian by [NicKoehler](https://github.com/NicKoehler)
++* Korean by [Apious](https://github.com/Apious)
++* Malay by [HazakuraID](https://github.com/HazakuraID)
++* Portuguese by [zekabra](https://github.com/zekabra)
++* Romanian by [StormProductionsMusic](https://github.com/StormProductionsMusic)
++* Russian by [Xenorant](https://github.com/Xenorant)
++* Simplified Chinese by [Nriver](https://github.com/Nriver)
++* Traditional Chinese by [abc0922001](https://github.com/abc0922001)
++* Turkish by [kyoyacchi](https://github.com/kyoyacchi)
++* Japanese by [anonym499](https://github.com/anonym499)
++
++# Feedback
++- To give feedback and request new features go to [Discussions](https://github.com/rumboalla/apkupdater/discussions).
++- To report bugs, crashes, typos and translations go to [Issues](https://github.com/rumboalla/apkupdater/issues).
++
++# Screenshots
++
++| ![1](https://github.com/rumboalla/apkupdater/assets/21153554/b5b4943b-e12a-43e2-a056-26d6f06f9bc4) | ![2](https://github.com/rumboalla/apkupdater/assets/21153554/c4679c1b-09d4-429d-9160-77d4d33b0a0f) | ![3](https://github.com/rumboalla/apkupdater/assets/21153554/7b89c5a6-672c-44e4-836e-e01f51f33591) | ![4](https://github.com/rumboalla/apkupdater/assets/21153554/7ec15783-e719-4feb-9e07-a14c0f1defcc) |
++|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
++
++| ![5](https://github.com/rumboalla/apkupdater/assets/21153554/bbf1132a-b0b6-4890-aed7-8fe95c0da11b) | ![6](https://github.com/rumboalla/apkupdater/assets/21153554/32236bfb-b53e-4999-8363-e957fa8f77a9) |
++|----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
++
++# Other Projects
++* [CoolRs](https://github.com/rumboalla/coolrs): A collection of Android RenderScript effects.
++* [KryptoPrefs](https://github.com/rumboalla/KryptoPrefs): Kotlin library for handling encrypted SharedPreferences.
++* [KryptoStore](https://github.com/rumboalla/kryptostore): A thin wrapper around Jetpack Datastore Preferences that provides useful features.
++
++# License
++Copyright &copy; 2016-2024 rumboalla.
++Licensed under the [GNU General Public License v3](https://www.gnu.org/licenses/gpl-3.0.en.html).
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d377fcb..f9ed128 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -15,11 +15,11 @@ android {
+ 
+     val buildNumber = System.getenv("BUILD_NUMBER").orEmpty()
+     defaultConfig {
+-        applicationId = "com.apkupdater" + System.getenv("BUILD_TAG").orEmpty()
+-        minSdk = 23
++        applicationId = "com.apkupdater.dhizuku"
++        minSdk = 26
+         targetSdk = 35
+         versionCode = 207
+-        versionName = if (buildNumber.isEmpty()) "3.15.5" else "0.0.$buildNumber"
++        versionName = "3.15.5-dhizuku1"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         vectorDrawables.useSupportLibrary = true
+     }
+@@ -48,7 +48,7 @@ android {
+     buildTypes {
+         getByName("release") {
+             signingConfig = signingConfigs.getByName("release")
+-            isMinifyEnabled = true
++            isMinifyEnabled = false
+             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+         }
+     }
+@@ -99,6 +99,8 @@ configurations.all {
+ }
+ 
+ dependencies {
++    implementation("io.github.iamr0s:Dhizuku-API:2.5.4")
++    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
+ 
+     implementation("androidx.activity:activity-compose:1.9.3")
+     implementation("androidx.compose.material3:material3:1.3.1")
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index a3a0384..fe92417 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -23,7 +23,7 @@
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/app_name_dhizuku"
+         android:networkSecurityConfig="@xml/network_security_config"
+         android:supportsRtl="true"
+         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+diff --git a/app/src/main/kotlin/com/apkupdater/di/MainModule.kt b/app/src/main/kotlin/com/apkupdater/di/MainModule.kt
+index 6d99557..572db2d 100644
+--- a/app/src/main/kotlin/com/apkupdater/di/MainModule.kt
++++ b/app/src/main/kotlin/com/apkupdater/di/MainModule.kt
+@@ -330,7 +330,7 @@ val mainModule = module {
+ 
+ 	single { Clipboard(androidContext()) }
+ 
+-	single { SessionInstaller(get(), get(), get()) }
++	single { SessionInstaller(get(), get(), get(), get()) }
+ 
+ 	single { SnackBar() }
+ 
+diff --git a/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt b/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
+index 37452d5..55e05ca 100644
+--- a/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
++++ b/app/src/main/kotlin/com/apkupdater/prefs/Prefs.kt
+@@ -97,6 +97,7 @@ class Prefs(
+ 	val alarmFrequency = int("alarmFrequency", 0, backed = true)
+ 	val androidTvUi = boolean("androidTvUi", defValue = true, backed = true)
+ 	val rootInstall = boolean("rootInstall", defValue = false, backed = true)
++	val dhizukuInstall = boolean("dhizukuInstall", defValue = false, backed = false)
+ 	val shizukuInstall = boolean("shizukuInstall", defValue = false, backed = true)
+ 	val fakePlayStore = boolean("fakePlayStore", defValue = false, backed = true)
+ 	val theme = int("theme", defValue = 0, backed = true)
+diff --git a/app/src/main/kotlin/com/apkupdater/repository/GitHubRepository.kt b/app/src/main/kotlin/com/apkupdater/repository/GitHubRepository.kt
+index 1ac31f8..91bfd61 100644
+--- a/app/src/main/kotlin/com/apkupdater/repository/GitHubRepository.kt
++++ b/app/src/main/kotlin/com/apkupdater/repository/GitHubRepository.kt
+@@ -181,6 +181,11 @@ class GitHubRepository(
+     }
+ 
+     private fun selfCheck(tally: FailureTally? = null) = flow {
++        // A differently signed port cannot update itself from upstream.
++        if (BuildConfig.APPLICATION_ID == "com.apkupdater.dhizuku") {
++            emit(emptyList())
++            return@flow
++        }
+         // The same two hazards as any other repository — see releaseCandidates — and the stakes
+         // are higher here than anywhere else: a release the list happens to omit means nobody
+         // hears about this app's own updates, and nobody could report that to us either. One
+diff --git a/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt b/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
+index df68ad3..ebbbf2d 100644
+--- a/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
++++ b/app/src/main/kotlin/com/apkupdater/ui/screen/SettingsScreen.kt
+@@ -258,6 +258,7 @@ fun Settings(viewModel: SettingsViewModel) = LazyColumn(contentPadding = Padding
+ 					// install paths fail in completely different ways. So it is on the front page.
+ 					stringResource(
+ 						when {
++							viewModel.getDhizukuInstall() -> R.string.dhizuku_install
+ 							viewModel.getRootInstall() -> R.string.root_install
+ 							viewModel.getShizukuInstall() -> R.string.shizuku_install
+ 							else -> R.string.install_standard
+@@ -577,7 +578,15 @@ fun InstallSettings(viewModel: SettingsViewModel) = LazyColumn(contentPadding =
+ 					R.drawable.ic_shizuku
+ 				)
+ 			}
+-			row("fake_play") {
++            row("dhizuku") {
++                SwitchSetting(
++                    { viewModel.getDhizukuInstall() },
++                    { viewModel.setDhizukuInstall(it) },
++                    stringResource(R.string.dhizuku_install),
++                    R.drawable.ic_install
++                )
++            }
++			if (!viewModel.getDhizukuInstall()) row("fake_play") {
+ 				SwitchSetting(
+ 					{ viewModel.getFakePlayStore() },
+ 					{ viewModel.setFakePlayStore(it) },
+diff --git a/app/src/main/kotlin/com/apkupdater/util/DhizukuSessions.kt b/app/src/main/kotlin/com/apkupdater/util/DhizukuSessions.kt
+new file mode 100644
+index 0000000..84af16a
+--- /dev/null
++++ b/app/src/main/kotlin/com/apkupdater/util/DhizukuSessions.kt
+@@ -0,0 +1,94 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++package com.apkupdater.util
++
++import android.content.Context
++import android.content.pm.PackageInstaller
++import android.content.pm.PackageInstaller.Session
++import android.os.Build
++import android.os.IBinder
++import android.os.IInterface
++import android.os.Process
++import com.rosan.dhizuku.api.Dhizuku
++import org.lsposed.hiddenapibypass.HiddenApiBypass
++import rikka.shizuku.SystemServiceHelper
++
++internal class DhizukuSessions {
++    companion object {
++        @Suppress("DEPRECATION")
++        fun isPresent(context: Context): Boolean = Build.VERSION.SDK_INT >= 26 && runCatching {
++            context.packageManager.getApplicationInfo("com.rosan.dhizuku", 0).enabled
++        }.getOrDefault(false)
++
++        fun isAuthorized(context: Context): Boolean = isPresent(context) && runCatching {
++            Dhizuku.init(context) && Dhizuku.isPermissionGranted()
++        }.getOrDefault(false)
++    }
++
++    private val managerClass = Class.forName("android.content.pm.IPackageManager")
++    private val installerClass = Class.forName("android.content.pm.IPackageInstaller")
++    private val sessionClass = Class.forName("android.content.pm.IPackageInstallerSession")
++
++    private fun asInterface(type: Class<*>, binder: IBinder): Any =
++        checkNotNull(
++            invoke(
++                Class.forName(type.name + "\$Stub"),
++                null,
++                "asInterface",
++                arrayOf(IBinder::class.java),
++                Dhizuku.binderWrapper(binder)
++            )
++        )
++
++    private val remote = run {
++        val binder = checkNotNull(SystemServiceHelper.getSystemService("package"))
++        val manager = asInterface(managerClass, binder)
++        val raw = invoke(
++            managerClass, manager, "getPackageInstaller", emptyArray()
++        ) as IInterface
++        asInterface(installerClass, raw.asBinder())
++    }
++
++    val installer: PackageInstaller = run {
++        val owner = Dhizuku.getOwnerPackageName()
++        val userId = Process.myUid() / 100_000
++        val int = Int::class.javaPrimitiveType!!
++        val type = PackageInstaller::class.java
++        if (Build.VERSION.SDK_INT >= 31) {
++            construct(type, arrayOf(installerClass, String::class.java, String::class.java, int),
++                remote, owner, null, userId) as PackageInstaller
++        } else {
++            construct(type, arrayOf(installerClass, String::class.java, int),
++                remote, owner, userId) as PackageInstaller
++        }
++    }
++
++    fun open(id: Int): Session {
++        val raw = invoke(
++            installerClass, remote, "openSession", arrayOf(Int::class.javaPrimitiveType!!), id
++        ) as IInterface
++        return construct(
++            Session::class.java, arrayOf(sessionClass), asInterface(sessionClass, raw.asBinder())
++        ) as Session
++    }
++
++    private fun invoke(
++        type: Class<*>,
++        receiver: Any?,
++        name: String,
++        parameters: Array<Class<*>>,
++        vararg values: Any?
++    ): Any? = try {
++        type.getMethod(name, *parameters).invoke(receiver, *values)
++    } catch (missing: NoSuchMethodException) {
++        if (Build.VERSION.SDK_INT < 28) throw missing
++        HiddenApiBypass.invoke(type, receiver, name, *values)
++    }
++
++    private fun construct(type: Class<*>, parameters: Array<Class<*>>, vararg values: Any?): Any =
++        try {
++            type.getDeclaredConstructor(*parameters).newInstance(*values)
++        } catch (missing: NoSuchMethodException) {
++            if (Build.VERSION.SDK_INT < 28) throw missing
++            HiddenApiBypass.newInstance(type, *values)
++        }
++}
+diff --git a/app/src/main/kotlin/com/apkupdater/util/SessionInstaller.kt b/app/src/main/kotlin/com/apkupdater/util/SessionInstaller.kt
+index bc3ff2d..04b6531 100644
+--- a/app/src/main/kotlin/com/apkupdater/util/SessionInstaller.kt
++++ b/app/src/main/kotlin/com/apkupdater/util/SessionInstaller.kt
+@@ -11,6 +11,7 @@ import android.os.Build
+ import android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+ import com.apkupdater.BuildConfig
+ import com.apkupdater.R
++import com.apkupdater.prefs.Prefs
+ import com.apkupdater.data.ui.AppInstallProgress
+ import android.util.Log
+ import com.topjohnwu.superuser.Shell
+@@ -27,7 +28,8 @@ import java.util.zip.ZipFile
+ class SessionInstaller(
+     private val context: Context,
+     private val installLog: InstallLog,
+-    private val downloader: Downloader
++    private val downloader: Downloader,
++    private val prefs: Prefs
+ ) {
+ 
+     companion object {
+@@ -93,11 +95,18 @@ class SessionInstaller(
+     }
+ 
+     private suspend fun install(id: Int, packageName: String, streams: List<InputStream>, trackProgress: Boolean = true) {
+-        val packageInstaller: PackageInstaller = context.packageManager.packageInstaller
++        val useDhizuku = prefs.dhizukuInstall.get()
++        val bridge = if (useDhizuku) {
++            check(dhizukuReady()) { context.getString(R.string.dhizuku_unavailable) }
++            DhizukuSessions()
++        } else null
++        val packageInstaller = bridge?.installer ?: context.packageManager.packageInstaller
+         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+         params.setAppPackageName(packageName)
+ 
+-        if (Build.VERSION.SDK_INT > 24) {
++        if (useDhizuku && Build.VERSION.SDK_INT >= 26) {
++            params.setInstallReason(PackageManager.INSTALL_REASON_POLICY)
++        } else if (Build.VERSION.SDK_INT > 24) {
+             params.setOriginatingUid(android.os.Process.myUid())
+         }
+ 
+@@ -113,7 +122,7 @@ class SessionInstaller(
+         var bytes = 0L
+         var committed = false
+         try {
+-            packageInstaller.openSession(sessionId).use { session ->
++            (bridge?.open(sessionId) ?: packageInstaller.openSession(sessionId)).use { session ->
+                 streams.forEach {
+                     session.openWrite("$packageName.${randomUUID()}", 0, -1).use { output ->
+                         if (trackProgress) {
+@@ -395,7 +404,10 @@ class SessionInstaller(
+         }
+     }
+ 
++    fun dhizukuReady(): Boolean = DhizukuSessions.isAuthorized(context)
++
+     fun checkPermission(): Boolean {
++        if (prefs.dhizukuInstall.get()) return dhizukuReady()
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+             if(!context.packageManager.canRequestPackageInstalls()) {
+                 val uri = Uri.parse("package:${BuildConfig.APPLICATION_ID}")
+diff --git a/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt b/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
+index bab20c2..0e349b8 100644
+--- a/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
++++ b/app/src/main/kotlin/com/apkupdater/viewmodel/InstallViewModel.kt
+@@ -121,7 +121,12 @@ abstract class InstallViewModel(
+             snackBar.snackBar(viewModelScope, TextSnack(stringer.get(R.string.already_up_to_date)))
+             return
+         }
++        if (prefs.dhizukuInstall.get() && !installer.dhizukuReady()) {
++            snackBar.snackBar(viewModelScope, TextSnack(stringer.get(R.string.dhizuku_unavailable), type = SnackType.ERROR))
++            return
++        }
+         val method = when {
++            prefs.dhizukuInstall.get() -> "Dhizuku"
+             prefs.rootInstall.get() -> "root"
+             prefs.shizukuInstall.get() -> "Shizuku"
+             else -> "standard installer"
+diff --git a/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt b/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
+index 3650538..7e7e669 100644
+--- a/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
++++ b/app/src/main/kotlin/com/apkupdater/viewmodel/SettingsViewModel.kt
+@@ -51,6 +51,9 @@ import com.google.gson.JsonObject
+ import com.google.gson.JsonParser
+ import android.content.pm.PackageManager
+ import rikka.shizuku.Shizuku
++import com.apkupdater.util.DhizukuSessions
++import com.rosan.dhizuku.api.Dhizuku
++import com.rosan.dhizuku.api.DhizukuRequestPermissionListener
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+@@ -86,6 +89,7 @@ class SettingsViewModel(
+ 
+ 	private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+ 		if (grantResult == PackageManager.PERMISSION_GRANTED) {
++			prefs.dhizukuInstall.put(false)
+ 			prefs.shizukuInstall.put(true)
+ 			prefs.rootInstall.put(false)
+ 		}
+@@ -261,6 +265,7 @@ class SettingsViewModel(
+ 	}
+ 
+ 	fun setRootInstall(b: Boolean) {
++		if (b) ++dhizukuRequest
+ 		// Touch NO libsu here — not even the "passive" Shell.isAppGrantedRoot(). On some Treble
+ 		// GSIs (reported: Inoi A75 / InfinityX) any contact with libsu's su path from this toggle
+ 		// crashes the app natively, which no try/catch can stop (libsu 5.2.1's isAppGrantedRoot
+@@ -268,19 +273,60 @@ class SettingsViewModel(
+ 		// exercised only at install time (SessionInstaller.rootInstall -> Shell.cmd().exec()),
+ 		// which returns a Boolean and fails cleanly in the normal case instead of at the toggle.
+ 		prefs.rootInstall.put(b)
+-		if (b) prefs.shizukuInstall.put(false)
++		if (b) {
++			prefs.dhizukuInstall.put(false)
++			prefs.shizukuInstall.put(false)
++		}
+ 	}
+ 
+ 	fun getFakePlayStore() = prefs.fakePlayStore.get()
+ 	fun setFakePlayStore(b: Boolean) = prefs.fakePlayStore.put(b)
+ 
++    private var dhizukuRequest = 0
++    fun getDhizukuInstall() = prefs.dhizukuInstall.get()
++
++    fun setDhizukuInstall(enabled: Boolean) {
++        val request = ++dhizukuRequest
++        if (!enabled) {
++            prefs.dhizukuInstall.put(false)
++            return
++        }
++        fun activate() {
++            prefs.rootInstall.put(false)
++            prefs.shizukuInstall.put(false)
++            prefs.fakePlayStore.put(false)
++            prefs.dhizukuInstall.put(true)
++        }
++        fun unavailable() = snackBar.snackBar(
++            message = TextSnack(stringer.get(R.string.dhizuku_unavailable), type = SnackType.ERROR)
++        )
++        if (DhizukuSessions.isAuthorized(context)) {
++            activate()
++            return
++        }
++        runCatching {
++            check(DhizukuSessions.isPresent(context) && Dhizuku.init(context))
++            Dhizuku.requestPermission(object : DhizukuRequestPermissionListener() {
++                override fun onRequestPermission(grantResult: Int) {
++                    viewModelScope.launch {
++                        if (request != dhizukuRequest) return@launch
++                        if (grantResult == PackageManager.PERMISSION_GRANTED &&
++                            DhizukuSessions.isAuthorized(context)) activate() else unavailable()
++                    }
++                }
++            })
++        }.onFailure { unavailable() }
++    }
++
+ 	fun getShizukuInstall() = prefs.shizukuInstall.get()
+ 
+ 	fun setShizukuInstall(b: Boolean) {
++		if (b) ++dhizukuRequest
+ 		if (b) {
+ 			try {
+ 				if (Shizuku.pingBinder()) {
+ 					if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
++						prefs.dhizukuInstall.put(false)
+ 						prefs.shizukuInstall.put(true)
+ 						prefs.rootInstall.put(false)
+ 					} else {
+@@ -440,6 +486,7 @@ class SettingsViewModel(
+ 		val records = prefs.installRecordsReport().ifEmpty { "(none)" }
+ 		// The device and how the app installs (build 186): every report had to ask for these.
+ 		val method = when {
++			prefs.dhizukuInstall.get() -> "Dhizuku"
+ 			prefs.rootInstall.get() -> "root"
+ 			prefs.shizukuInstall.get() -> "Shizuku (" + (if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "running" else "not running") + ")"
+ 			else -> "standard installer"
+@@ -598,8 +645,14 @@ class SettingsViewModel(
+ 		obj.get("enableAlarm")?.asBoolean?.let { prefs.enableAlarm.put(it) }
+ 		obj.get("alarmHour")?.asInt?.let { prefs.alarmHour.put(it) }
+ 		obj.get("alarmFrequency")?.asInt?.let { prefs.alarmFrequency.put(it) }
+-		obj.get("rootInstall")?.asBoolean?.let { prefs.rootInstall.put(it) }
+-		obj.get("shizukuInstall")?.asBoolean?.let { prefs.shizukuInstall.put(it) }
++		obj.get("rootInstall")?.asBoolean?.let {
++            if (it) prefs.dhizukuInstall.put(false)
++            prefs.rootInstall.put(it)
++        }
++		obj.get("shizukuInstall")?.asBoolean?.let {
++            if (it) prefs.dhizukuInstall.put(false)
++            prefs.shizukuInstall.put(it)
++        }
+ 		obj.get("fakePlayStore")?.asBoolean?.let { prefs.fakePlayStore.put(it) }
+ 		obj.get("theme")?.asInt?.let { prefs.theme.put(it); themer.setTheme(isDarkTheme(it)) }
+ 		obj.get("cleanUpAfterInstall")?.asBoolean?.let { prefs.cleanUpAfterInstall.put(it) }
+diff --git a/app/src/main/res/values-tr/strings_dhizuku.xml b/app/src/main/res/values-tr/strings_dhizuku.xml
+new file mode 100644
+index 0000000..07a0176
+--- /dev/null
++++ b/app/src/main/res/values-tr/strings_dhizuku.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="app_name_dhizuku">APKUpdater (Dhizuku)</string>
++    <string name="dhizuku_install">Dhizuku ile kur</string>
++    <string name="dhizuku_unavailable">Dhizuku etkin değil veya izin verilmedi. Ayarlar → Kurulum bölümünden izin ver.</string>
++</resources>
+diff --git a/app/src/main/res/values/strings_dhizuku.xml b/app/src/main/res/values/strings_dhizuku.xml
+new file mode 100644
+index 0000000..5ed08a0
+--- /dev/null
++++ b/app/src/main/res/values/strings_dhizuku.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="app_name_dhizuku">APKUpdater (Dhizuku)</string>
++    <string name="dhizuku_install">Install with Dhizuku</string>
++    <string name="dhizuku_unavailable">Dhizuku is unavailable or permission was not granted. Open Settings → Installation to grant access.</string>
++</resources>
+diff --git a/build.gradle.kts b/build.gradle.kts
+index abab717..5f8ecc2 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -1,19 +1,3 @@
+-// Kotlin 2.3 needs R8 8.13.19 to read its class metadata — the one bundled with AGP 8.6.1 is
+-// older and logs "An error occurred when parsing kotlin metadata" for every Kotlin class it
+-// shrinks, then drops the metadata it could not read. The documented answer short of moving
+-// to AGP 8.13 is to put the newer R8 on the build classpath, from Google's own R8 repository
+-// (it is not on Maven Central). This block has to come before plugins {}.
+-buildscript {
+-    repositories {
+-        maven("https://storage.googleapis.com/r8-releases/raw")
+-        google()
+-        mavenCentral()
+-    }
+-    dependencies {
+-        classpath("com.android.tools:r8:8.13.19")
+-    }
+-}
+-
+ plugins {
+     id("com.android.application") version "8.6.1" apply false
+     // 2.3.21, not because we need a newer language: gplayapi 3.6.x is compiled with it, and a
